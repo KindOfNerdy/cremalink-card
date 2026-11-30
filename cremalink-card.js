@@ -4,7 +4,7 @@
  * Colors and fonts come only from the Home Assistant theme.
  */
 
-const CARD_VERSION = "0.9.3";
+const CARD_VERSION = "0.9.4";
 
 const TEXT = {
   en: {
@@ -53,6 +53,7 @@ const TEXT = {
     stats_updated: "Counters as of",
     firmware: "Wi-Fi module firmware",
     alarms: "Needs a quick look",
+    as_of: "as of {time}",
     ed_mode: "Mode",
     ed_mode_full: "Everything",
     ed_mode_control: "Controls only",
@@ -138,6 +139,7 @@ const TEXT = {
     stats_updated: "Zählerstand von",
     firmware: "Firmware WLAN-Modul",
     alarms: "Bitte kurz kümmern",
+    as_of: "Stand {time}",
     ed_mode: "Modus",
     ed_mode_full: "Alles",
     ed_mode_control: "Nur Bedienung",
@@ -194,7 +196,7 @@ function isColdSave(id) {
 const EMPTY = ["unknown", "unavailable", "none", ""];
 const STANDBY = ["in_standby", "going_to_sleep", "sleeping", "deep_sleep"];
 const IDLE = ["ready"];
-// The integration says so when the machine stopped answering (its last status is old news).
+// The integration says so when the machine stopped reporting (its last status is old news).
 const NO_RESPONSE = "no_response";
 const MODES = ["full", "control", "status", "row", "alerts"];
 // Modes drawn as one tile-sized line
@@ -1253,7 +1255,7 @@ class CremalinkCard extends HTMLElement {
       <div class="a-line ${cls}" data-act="row" ${entity ? `data-entity="${esc(entity)}"` : ""} role="button" tabindex="0">
         <ha-icon icon="${esc(icon)}"></ha-icon><span>${esc(text)}</span></div>`;
     const lines = active.length
-      ? active.map((st) => line("mdi:alert-circle-outline", this._label(st), this._severity(st), st.entity_id))
+      ? active.map((st) => line("mdi:alert-circle-outline", this._dated(this._label(st), f), this._severity(st), st.entity_id))
       : [line("mdi:check-circle-outline", this._t("alerts_ok"), "ok")];
     this._lines = lines.length;
     return `<div class="a-list">${lines.join("")}</div>`;
@@ -1294,6 +1296,23 @@ class CremalinkCard extends HTMLElement {
   }
 
   // States of the warnings that are on now, faults first.
+  // While the machine does not report, its warnings are as old as its last status: say from when
+  // ("as of 14:12", with the date when that was not today). Empty while it reports.
+  _asOf(f) {
+    const report = this._state("cremalink_last_report");
+    const at = f?.noResponse && report ? new Date(report.state) : null;
+    if (!at || !Number.isFinite(at.getTime())) return "";
+    const today = at.toDateString() === new Date().toDateString();
+    const time = at.toLocaleString(this._hass.language, today ? { timeStyle: "short" } : { dateStyle: "short", timeStyle: "short" });
+    return this._t("as_of", { time });
+  }
+
+  // A warning's text, with its age while the machine does not report.
+  _dated(text, f) {
+    const asOf = this._asOf(f);
+    return asOf ? `${text} · ${asOf}` : text;
+  }
+
   _activeAlarms(f) {
     const hidden = Array.isArray(this._config.hide_alerts) ? this._config.hide_alerts : [];
     return this._found.alarms
@@ -1312,7 +1331,7 @@ class CremalinkCard extends HTMLElement {
       .map((st) => `<span class="chip ${this._severity(st)}"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${esc(this._label(st))}</span>`)
       .join("");
     const fault = active.some((st) => this._severity(st) === "fault");
-    return `<div class="alarms ${fault ? "fault" : ""}" role="status"><div class="alarms-title">${this._t("alarms")}</div><div class="chips">${chips}</div></div>`;
+    return `<div class="alarms ${fault ? "fault" : ""}" role="status"><div class="alarms-title">${esc(this._dated(this._t("alarms"), f))}</div><div class="chips">${chips}</div></div>`;
   }
 
   _tabVisual(tab) {
@@ -1942,15 +1961,16 @@ class CremalinkBadge extends CremalinkCard {
   }
 
   _render() {
-    const active = this._activeAlarms(this._flags());
+    const f = this._flags();
+    const active = this._activeAlarms(f);
     this._showOnlyIf(active.length > 0);
     const labels = active.map((st) => this._label(st));
-    const text = !labels.length ? this._t("alerts_ok") : labels.length === 1 ? labels[0] : this._t("alerts_n", { n: labels.length });
+    const text = !labels.length ? this._t("alerts_ok") : this._dated(labels.length === 1 ? labels[0] : this._t("alerts_n", { n: labels.length }), f);
     const icon = labels.length ? "mdi:alert-circle-outline" : "mdi:check-circle-outline";
     const level = !labels.length ? "" : active.some((st) => this._severity(st) === "fault") ? "fault" : "warn";
     // like the name on Home Assistant's entity badges: small, above the warning
     const name = this._config.show_name ? this._config.name || this._found.deviceName || "" : "";
-    const title = labels.length ? labels.join(", ") : text;
+    const title = labels.length ? this._dated(labels.join(", "), f) : text;
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }

@@ -54,7 +54,7 @@ Set `device_id` only if you have more than one machine.
 
 **When the machine sleeps** the card shows only what is useful then: the header with status and power button, warnings and care. Drinks, profile, sliders and the brew button come back once the machine is on. In the Machine Manager the custom recipes are hidden in standby as well (the machine cannot confirm a change then).
 
-**When the machine stops answering** (shown as "Not answering" by the integration) the card looks like in standby: the status in the warning colour, when the machine last reported and a tip to switch it off and on at the mains switch. The row shows how long ago that was, too.
+**When the machine stops reporting** (shown as "Not reporting" by the integration) the card looks like in standby: the status in the warning colour, when the machine last reported and a tip to switch it off and on at the mains switch. The row shows how long ago that was, too. Warnings stay, marked with the time of that last report ("as of 14:12"), in the card, the warnings card and the badge.
 
 **As a single row** (`mode: row`) the card is one line like a tile card, made for a "running now" section: picture, name, status with a thin progress bar while a drink runs, and one button (stop while brewing, otherwise power). Tapping the row opens the status details by default; set `tap_action` (e.g. `navigate` to a pop-up with the full card) and `hold_action` like on any tile card.
 
