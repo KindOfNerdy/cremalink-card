@@ -22,6 +22,7 @@ const TEXT = {
     hint_defaults: "These are still factory values, yours are on their way.",
     hint_busy: "The machine is busy right now.",
     hint_no_response: "Switching it off and on at the mains switch usually helps.",
+    hint_offline: "The machine has no Wi-Fi right now. That usually sorts itself out.",
     dispensing: "Your drink is on its way",
     hint_pot: "The pot only works right at the machine.",
     last_report: "Last heard {when}",
@@ -108,6 +109,7 @@ const TEXT = {
     hint_defaults: "Das sind noch Werkswerte, deine kommen gleich.",
     hint_busy: "Die Maschine ist gerade beschäftigt.",
     hint_no_response: "Aus- und wieder einschalten am Netzschalter hilft meist.",
+    hint_offline: "Die Maschine hat gerade kein WLAN. Das gibt sich meist von selbst.",
     dispensing: "Dein Getränk läuft",
     hint_pot: "Die Kanne geht nur direkt an der Maschine.",
     last_report: "Zuletzt gemeldet {when}",
@@ -198,6 +200,8 @@ const STANDBY = ["in_standby", "going_to_sleep", "sleeping", "deep_sleep"];
 const IDLE = ["ready"];
 // The integration says so when the machine stopped reporting (its last status is old news).
 const NO_RESPONSE = "no_response";
+// The integration says so while the cloud has lost the machine's Wi-Fi module.
+const OFFLINE = "offline";
 const MODES = ["full", "control", "status", "row", "alerts"];
 // Modes drawn as one tile-sized line
 const TILE_MODES = ["row", "alerts"];
@@ -208,7 +212,7 @@ const WAIT_MS = 30000;
 function statusColor(s) {
   if (!s || EMPTY.includes(s)) return "var(--secondary-text-color)";
   if (STANDBY.includes(s)) return "var(--secondary-text-color)";
-  if (s === NO_RESPONSE) return "var(--warning-color)";
+  if (s === NO_RESPONSE || s === OFFLINE) return "var(--warning-color)";
   if (s === "waking_up") return "var(--info-color)";
   if (IDLE.includes(s)) return "var(--success-color)";
   return "var(--state-climate-heat-color, var(--orange-color))";
@@ -761,7 +765,9 @@ class CremalinkCard extends HTMLElement {
     const status = this._state("cremalink_status_name")?.state;
     const brew = this._state("brew_recipe");
     const recipe = this._state("recipe");
-    const noResponse = status === NO_RESPONSE;
+    const offline = status === OFFLINE;
+    // Offline is a case of not answering: same view, its own hint.
+    const noResponse = status === NO_RESPONSE || offline;
     // Not answering is handled like sleep: nothing but the header, warnings and care is of use.
     const standby = STANDBY.includes(status) || noResponse;
     const waking = status === "waking_up";
@@ -772,7 +778,8 @@ class CremalinkCard extends HTMLElement {
     const params = PARAMS.map((tk) => this._state(tk)).filter((s) => s && !EMPTY.includes(s.state));
     const brewAvailable = brew && brew.state !== "unavailable";
     let hint = "";
-    if (noResponse) hint = "hint_no_response";
+    if (offline) hint = "hint_offline";
+    else if (noResponse) hint = "hint_no_response";
     else if (standby) hint = "hint_standby";
     else if (waking) hint = "hint_waking";
     else if (pot) hint = "hint_pot";
