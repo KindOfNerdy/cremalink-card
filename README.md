@@ -152,4 +152,6 @@ sections: [settings]
 
 ## Support
 
+Something not working? Please [open an issue](https://github.com/KindOfNerdy/cremalink-card/issues/new/choose), so the answer helps the next person too.
+
 If this saves you time, a ⭐ on GitHub helps others find the cards. And if you like, you can [buy me a coffee on Ko-fi](https://ko-fi.com/kindofnerdy) ☕

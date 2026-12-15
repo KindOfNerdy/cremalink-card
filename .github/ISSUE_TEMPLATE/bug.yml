@@ -1,0 +1,42 @@
+name: Bug
+description: A card shows something wrong, or a button does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Most problems go away with the newest cremalink-ha. Its newest versions are pre-releases, so allow beta versions for lodzen/cremalink-ha in the Marketplace (or HACS) and update first.
+  - type: input
+    id: card
+    attributes:
+      label: Card version
+      description: Shown in the Marketplace (or HACS) under Cremalink Cards.
+      placeholder: "0.9.5"
+    validations:
+      required: true
+  - type: input
+    id: integration
+    attributes:
+      label: cremalink-ha version
+      description: Settings › Devices & services › Cremalink, or the Marketplace (or HACS).
+      placeholder: "2.0.0.dev16"
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Coffee machine
+      placeholder: Eletta Explore (ECAM452), cloud
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot or log
+      description: A screenshot of the card helps most. Remove serial numbers, device codes (DSN) and e-mail addresses first.

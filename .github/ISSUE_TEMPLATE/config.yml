@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Problem with the integration itself?
+    url: https://github.com/lodzen/cremalink-ha/issues
+    about: Setup, login, connection or missing entities belong to cremalink-ha. Report them there.
