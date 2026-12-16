@@ -26,7 +26,7 @@ Lovelace cards for coffee machines set up with the [cremalink-ha](https://github
 
 ## Requirements
 
-- Home Assistant with the cremalink-ha integration (recipe sliders and the brew switch need a version with the recipe panel, `0.3.0b1` or newer).
+- Home Assistant with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration, `2.0.0.dev16` or newer. It is a pre-release, so allow beta versions for it in the Marketplace (or HACS).
 - The card finds the machine's entities itself. Entities the integration does not provide are left out.
 
 ## Installation
@@ -150,8 +150,26 @@ hide: [title]
 sections: [settings]
 ```
 
+## Troubleshooting
+
+### The card keeps showing "Fetching the values from the machine …"
+
+Update cremalink-ha to the newest version (see [Requirements](#requirements)). If it still hangs, remove the integration and add it again with your De'Longhi account.
+
+### You still have the "Cremalink Server" app (formerly add-on)
+
+It is no longer needed. Uninstall it, then remove the integration and add it again with your De'Longhi account. Machines that only work over the cloud, like the Eletta Explore, are then connected the right way.
+
+### The Coffee Link app can't find the machine while Home Assistant uses it
+
+That's expected. The machine talks to one app at a time. About 5 minutes after the last command from Home Assistant, the Coffee Link app works again.
+
+### Still stuck?
+
+[Open an issue](https://github.com/KindOfNerdy/cremalink-card/issues/new/choose) with the versions and a screenshot of the card.
+
 ## Support
 
-Something not working? Please [open an issue](https://github.com/KindOfNerdy/cremalink-card/issues/new/choose), so the answer helps the next person too.
+Something not working? Have a look at [Troubleshooting](#troubleshooting) first, then [open an issue](https://github.com/KindOfNerdy/cremalink-card/issues/new/choose), so the answer helps the next person too.
 
 If this saves you time, a ⭐ on GitHub helps others find the cards. And if you like, you can [buy me a coffee on Ko-fi](https://ko-fi.com/kindofnerdy) ☕
