@@ -2,6 +2,8 @@
 
 [![GitHub stars](https://img.shields.io/github/stars/KindOfNerdy/cremalink-card?style=social)](https://github.com/KindOfNerdy/cremalink-card)
 
+> **Built with AI.** The code and docs of this card are written with AI. I test it on my own Eletta Explore.
+
 Lovelace cards for coffee machines set up with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration: **Cremalink Coffee Machine** for everyday use (status, drink tiles, sliders with the machine's limits and a brew button), **Cremalink Warnings** (just the warnings, also as a badge) and **Cremalink Machine Manager** for the rarely needed things (favorites, your own recipes, machine settings, maintenance). Colors, fonts and texts follow your Home Assistant theme and language (English and German included). Unofficial; not affiliated with or endorsed by De'Longhi, product names are trademarks of their respective owners.
 
 > [!NOTE]
