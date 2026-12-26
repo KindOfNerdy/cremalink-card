@@ -4,7 +4,7 @@
 
 > **Built with AI.** The code and docs of this card are written with AI. I test it on my own Eletta Explore.
 
-Lovelace cards for coffee machines set up with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration: **Cremalink Coffee Machine** for everyday use (status, drink tiles, sliders with the machine's limits and a brew button), **Cremalink Warnings** (just the warnings, also as a badge) and **Cremalink Machine Manager** for the rarely needed things (favorites, your own recipes, machine settings, maintenance). Colors, fonts and texts follow your Home Assistant theme and language (English and German included). Unofficial; not affiliated with or endorsed by De'Longhi, product names are trademarks of their respective owners.
+Lovelace cards for coffee machines set up with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration: **Cremalink Coffee Machine** for everyday use (status, drink tiles, sliders with the machine's limits and a brew button), **Cremalink Warnings** (just the warnings, also as a badge) and **Cremalink Machine Manager** for the rarely needed things (favorites, your own recipes, machine settings, maintenance; favorites of machines without a list of their own, such as the PrimaDonna Soul, are kept in Home Assistant). Colors, fonts and texts follow your Home Assistant theme and language (English and German included). Unofficial; not affiliated with or endorsed by De'Longhi, product names are trademarks of their respective owners.
 
 > [!NOTE]
 > Early version. Developed with an Eletta Explore (ECAM452) over the cloud; other machines that cremalink-ha supports should show up too, but are untested.
@@ -22,13 +22,13 @@ Lovelace cards for coffee machines set up with the [cremalink-ha](https://github
 - **Header:** machine name, status, "last heard x min ago", progress while brewing and a power button.
 - **Warnings:** only what needs attention (water tank, grounds container, drip tray, beans, descaling, filter …); faults of the machine in red and first.
 - **Drinks:** tabs like the machine and the app have them: **Favorites** (of the active profile), **Hot**, **Cold**, **To go** (with a hot / cold choice below the tabs, as on the machine) and **Custom** (the recipes you named yourself), each with its own icon. One tile per drink, in the order of the machine's drink menu, each with a small picture of the drink in its glass or cup. A custom recipe is drawn like the drink whose picture you chose for it on the machine. Tap a tile to select it.
-- **Sliders:** one row for the selected drink (amount, strength, milk, temperature …) with the limits the machine allows. For tea the temperature steps are shown as tea types (white, green, oolong, black). A changed value is marked with a dot and only applies to the next brew; the stored recipe stays untouched.
+- **Sliders:** one row for the selected drink (amount, strength, milk, temperature …) with the limits the machine allows. For tea the temperature steps are shown as tea types (white, green, oolong, black). A changed value is marked with a dot and only applies to the next brew; the stored recipe stays untouched. When the integration reports the recipe type, a small **Standard** / **My Recipe** badge is shown; saving changed values is explicitly labelled *Save as My Recipe*, and a two-tap *Restore standard recipe* action appears for modified standard recipes.
 - **Brew:** one big button. It is disabled while the machine is asleep, busy or still loading the recipe values, and says why. The coffee pot and the cold brew pot can only be set and started on the machine (like in the Coffee Link app): they stay selectable, but have no sliders and no brew button.
 - **Profile:** buttons for the profiles you set up (profiles that still have their factory name are left out). Folded below: **Care** (grounds container as a fill level, what is left until descaling and of the water filter, as bars, plus beverages, descalings and water in total). The machine settings live in the Machine Manager card.
 
 ## Requirements
 
-- Home Assistant with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration, `2.0.0.dev16` or newer. It is a pre-release, so allow beta versions for it in the Marketplace (or HACS).
+- Home Assistant with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration, `2.0.0.dev16` or newer. It is a pre-release, so allow beta versions for it in the Marketplace (or HACS). The recipe-type badge, *Restore standard recipe*, save buttons on the PrimaDonna Soul and the Soul's favorites need `2.0.0.dev17` or newer; with older versions they are simply left out.
 - The card finds the machine's entities itself. Entities the integration does not provide are left out.
 
 ## Installation
@@ -81,7 +81,7 @@ The card adapts to the width it gets on the dashboard: on a wide card the drinks
 | Option | Default | Description |
 |---|---|---|
 | `mode` | `full` | `full`, `control` (drinks, sliders, brew), `status` (header, warnings, maintenance), `row` (one line like a tile card) or `alerts` (only the warnings, one line each) |
-| `hide` | – | Sections to hide: `header`, `recipes`, `sliders`, `save` (the save buttons below the sliders: changes then only apply to the next brew), `profile`, `alarms`, `maintenance` |
+| `hide` | – | Sections to hide: `header`, `recipes`, `sliders`, `save` (the save buttons below the sliders: changes then only apply to the next brew), `profile`, `alarms`, `maintenance`, `filter` (only the water filter level, e.g. when no filter is installed) |
 | `name` | device name | Title in the header |
 | `device_id` | first machine | Device of the machine |
 | `tap_action` | `more-info` | `row` and `alerts` only: what tapping a line does (Home Assistant action: `more-info`, `navigate`, `url`, `perform-action`, `none`) |
@@ -120,7 +120,7 @@ A drink without a file keeps the built-in picture, so you can replace just a few
 
 ### Saving changed values
 
-If you change values with the sliders, two buttons appear below them, like *save* in the Coffee Link app: *Save in profile* (standard drinks) or *Save in recipe* (your own recipes), and *Save and brew*. The brew button keeps brewing the changed values once, without saving. For cold and cold to-go drinks the machine keeps the coffee, milk and water amounts fixed, so only their other values can be saved. `hide: [save]` leaves the buttons out.
+If you change values with the sliders, buttons appear below them, like *save* in the Coffee Link app: *Save as My Recipe* (standard drinks) or *Save in recipe* (your own recipes), and *Save and brew*. Only what the installed integration supports is offered. The brew button keeps brewing the changed values once, without saving. For cold and cold to-go drinks the machine keeps the coffee, milk and water amounts fixed, so only their other values can be saved. `hide: [save]` leaves the buttons out.
 
 ## Cremalink Machine Manager
 
@@ -139,7 +139,7 @@ It holds four sections. Each one can be folded; they are open at first and the c
 
 | Option | Default | Description |
 |---|---|---|
-| `hide` | – | What to hide: `title`, `favorites`, `custom`, `settings`, `maintenance` |
+| `hide` | – | What to hide: `title`, `favorites`, `custom`, `settings`, `maintenance`, `filter` |
 | `sections` | all | YAML only: which sections to show and in what order, e.g. `[maintenance, favorites]` |
 | `name` | device name | Title of the card |
 | `device_id` | first machine | Device of the machine |
