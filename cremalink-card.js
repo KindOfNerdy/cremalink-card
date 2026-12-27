@@ -39,7 +39,6 @@ const TEXT = {
     kind_standard: "Standard",
     kind_my_recipe: "My Recipe",
     kind_custom: "Custom",
-    kind_unknown: "Unknown",
     sc_save_my_recipe: "Save as My Recipe",
     reset_recipe: "Restore standard recipe",
     reset_recipe_confirm: "Really reset?",
@@ -133,10 +132,9 @@ const TEXT = {
     adjust: "Anpassen",
     overridden: "nur für dieses Mal",
     kind_standard: "Standard",
-    kind_my_recipe: "My Recipe",
+    kind_my_recipe: "My",
     kind_custom: "Eigenes Rezept",
-    kind_unknown: "Unbekannt",
-    sc_save_my_recipe: "Als My Recipe speichern",
+    sc_save_my_recipe: "Als „My“ speichern",
     reset_recipe: "Standardrezept wiederherstellen",
     reset_recipe_confirm: "Wirklich zurücksetzen?",
     resetting: "Setzt zurück …",
@@ -813,7 +811,8 @@ class CremalinkCard extends HTMLElement {
     const pot = POT_IDS.includes(Number(selectedId));
     const params = PARAMS.map((tk) => this._state(tk)).filter((s) => s && !EMPTY.includes(s.state));
     const brewAvailable = brew && brew.state !== "unavailable";
-    const recipeKind = this._state("cremalink_recipe_kind")?.state;
+    const kind = this._state("cremalink_recipe_kind")?.state;
+    const recipeKind = EMPTY.includes(kind) ? undefined : kind;
     let hint = "";
     if (offline) hint = "hint_offline";
     else if (noResponse) hint = "hint_no_response";
@@ -1502,7 +1501,7 @@ class CremalinkCard extends HTMLElement {
 
   _recipeKind(f) {
     const kind = f.recipeKind;
-    if (!kind || kind === "unknown") return "";
+    if (!kind) return "";
     const icon = kind === "my_recipe" ? "mdi:star-outline" : kind === "custom" ? "mdi:account-edit-outline" : "mdi:coffee-outline";
     return `<div class="recipe-kind ${esc(kind)}"><ha-icon icon="${icon}"></ha-icon><span>${this._t(`kind_${kind}`)}</span></div>`;
   }
@@ -1550,7 +1549,7 @@ class CremalinkCard extends HTMLElement {
         : `<span>${this._t(text)}</span>`;
     return `<div class="savebar">
       <div class="actions">
-        <button class="btn ${this._saving === "save" ? "working" : ""}" data-act="save-changes" data-brew="0" aria-busy="${this._saving === "save"}" ${off}>${label(false, custom ? "sc_save" : "sc_save_my_recipe")}</button>
+        <button class="btn ${this._saving === "save" ? "working" : ""}" data-act="save-changes" data-brew="0" aria-busy="${this._saving === "save"}" ${off}>${label(false, custom ? "sc_save" : f.recipeKind ? "sc_save_my_recipe" : "sc_save_profile")}</button>
         ${this._can(service, "brew") ? `<button class="btn ${this._saving === "brew" ? "working" : ""}" data-act="save-changes" data-brew="1" aria-busy="${this._saving === "brew"}" ${off}>${label(true, "sc_save_brew")}</button>` : ""}
       </div></div>`;
   }
