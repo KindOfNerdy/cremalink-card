@@ -4,7 +4,7 @@
  * Colors and fonts come only from the Home Assistant theme.
  */
 
-const CARD_VERSION = "0.9.5";
+const CARD_VERSION = "0.10.0";
 
 const TEXT = {
   en: {
@@ -36,6 +36,14 @@ const TEXT = {
     profile: "Profile",
     adjust: "Adjust",
     overridden: "just this once",
+    kind_standard: "Standard",
+    kind_my_recipe: "My Recipe",
+    kind_custom: "Custom",
+    kind_unknown: "Unknown",
+    sc_save_my_recipe: "Save as My Recipe",
+    reset_recipe: "Restore standard recipe",
+    reset_recipe_confirm: "Really reset?",
+    resetting: "Resetting …",
     tea_0: "White tea",
     tea_1: "Green tea",
     tea_2: "Oolong tea",
@@ -79,6 +87,7 @@ const TEXT = {
     ed_hide_profile: "Profile",
     ed_hide_alarms: "Warnings",
     ed_hide_maintenance: "Maintenance",
+    ed_hide_filter: "Water filter level",
     ed_hide_save: "Save buttons (changes only apply to the next brew)",
     ed_show_tabs: "Tabs to show (none chosen: all)",
     ed_hide_title: "Title",
@@ -123,6 +132,14 @@ const TEXT = {
     profile: "Profil",
     adjust: "Anpassen",
     overridden: "nur für dieses Mal",
+    kind_standard: "Standard",
+    kind_my_recipe: "My Recipe",
+    kind_custom: "Eigenes Rezept",
+    kind_unknown: "Unbekannt",
+    sc_save_my_recipe: "Als My Recipe speichern",
+    reset_recipe: "Standardrezept wiederherstellen",
+    reset_recipe_confirm: "Wirklich zurücksetzen?",
+    resetting: "Setzt zurück …",
     tea_0: "Weißer Tee",
     tea_1: "Grüner Tee",
     tea_2: "Oolong Tee",
@@ -166,6 +183,7 @@ const TEXT = {
     ed_hide_profile: "Profil",
     ed_hide_alarms: "Warnungen",
     ed_hide_maintenance: "Wartung",
+    ed_hide_filter: "Wasserfilter-Anzeige",
     ed_hide_save: "Speichern-Knöpfe (Änderungen gelten dann nur für den nächsten Bezug)",
     ed_show_tabs: "Diese Tabs zeigen (keiner gewählt: alle)",
     ed_hide_title: "Titel",
@@ -412,6 +430,20 @@ function togoKind(option, id) {
   return /(iced|over_ice|cold_brew)/.test(String(option)) ? "cold" : "hot";
 }
 
+// Drink key by beverage id, for integrations whose options are display names ("Coffee")
+// instead of keys ("coffee"): only picks the picture.
+const DRINK_BY_ID = {
+  1: "espresso", 2: "coffee", 3: "long_coffee", 4: "double_espresso", 5: "doppio_plus", 6: "americano",
+  7: "cappuccino", 8: "latte_macchiato", 9: "caffe_latte", 10: "flat_white", 11: "espresso_macchiato",
+  12: "hot_milk", 13: "cappuccino_plus", 15: "cappuccino_mix", 16: "hot_water", 22: "tea", 23: "coffee_pot",
+  24: "cortado", 25: "americano", 26: "mug_americano", 27: "brew_over_ice", 200: "espresso",
+};
+// The key a drink's picture is chosen by; a custom recipe is drawn like the drink its
+// picture number stands for.
+function drinkKey(option, id, icons) {
+  return SYMBOL_DRINK[(icons || {})[option]] || (DRINK_ART[option] ? option : DRINK_BY_ID[id]) || option;
+}
+
 const TABS = ["favorites", "hot", "cold", "togo", "custom"];
 const TAB_ICON = {
   favorites: "mdi:heart-outline",
@@ -424,7 +456,8 @@ const TAB_ICON = {
 // Tab of a drink. With the beverage id (attribute `option_beverages` of the
 // recipe select) the groups are the ones of the app and the machine:
 // 50-57 and 120-124 cold, 80-86 and 100-107 and 140-142 to go, 230-235 your own
-// recipes, 27 (brew over ice) cold, everything else hot. Without ids the
+// recipes, 27 (brew over ice) cold, 26 (travel mug, e.g. PrimaDonna Soul) to go,
+// everything else hot. Without ids the
 // drink's name decides.
 // Machine states that always mean a hot drink (also when it was started on the machine).
 const HOT_STATUSES = ["dispensing_hot_water", "preparing_steam"];
@@ -443,7 +476,7 @@ function drinkKind(option, id, icons) {
 function tabOf(option, id) {
   if (Number.isInteger(id)) {
     if (id >= 230 && id <= 235) return "custom";
-    if ((id >= 80 && id < 87) || (id >= 100 && id < 108) || (id >= 140 && id < 143)) return "togo";
+    if (id === 26 || (id >= 80 && id < 87) || (id >= 100 && id < 108) || (id >= 140 && id < 143)) return "togo";
     if ((id >= 50 && id < 58) || (id >= 120 && id < 125) || id === 27) return "cold";
     return "hot";
   }
@@ -464,6 +497,8 @@ class CremalinkCard extends HTMLElement {
     this._busyFrom = {}; // entity -> its state when the command was sent
     this._picking = {}; // select entity -> option asked for, until the machine reports it
     this._pending = {};
+    this._resetArmed = null;
+    this._resetting = false;
     this._timers = {};
     this._message = "";
     const open = this._loadOpen();
@@ -473,7 +508,7 @@ class CremalinkCard extends HTMLElement {
     this._togo = open.togo === "cold" ? "cold" : open.togo === "hot" ? "hot" : null;
     // Last known drink list and profiles: the machine's selects are unavailable
     // while it sleeps, but the card should still show what you can pick.
-    this._cache = this._loadCache();
+    this._cache = {};
 
     this.shadowRoot.addEventListener("click", (e) => {
       const el = e.target.closest("[data-act]");
@@ -486,6 +521,7 @@ class CremalinkCard extends HTMLElement {
         this._call("switch", "turn_on", entity);
       }
       if (act === "save-changes") this._saveChanges(el.dataset.brew === "1");
+      if (act === "reset-recipe") this._resetRecipe(entity, el.dataset.value);
       if (act === "row") {
         if (this._held) this._held = false;
         else this._rowAction("tap_action", entity);
@@ -596,7 +632,7 @@ class CremalinkCard extends HTMLElement {
             select: {
               multiple: true,
               mode: "list",
-              options: options(["header", "recipes", "sliders", "save", "profile", "alarms", "maintenance"], "ed_hide_"),
+              options: options(["header", "recipes", "sliders", "save", "profile", "alarms", "maintenance", "filter"], "ed_hide_"),
             },
           },
         },
@@ -777,6 +813,7 @@ class CremalinkCard extends HTMLElement {
     const pot = POT_IDS.includes(Number(selectedId));
     const params = PARAMS.map((tk) => this._state(tk)).filter((s) => s && !EMPTY.includes(s.state));
     const brewAvailable = brew && brew.state !== "unavailable";
+    const recipeKind = this._state("cremalink_recipe_kind")?.state;
     let hint = "";
     if (offline) hint = "hint_offline";
     else if (noResponse) hint = "hint_no_response";
@@ -796,6 +833,7 @@ class CremalinkCard extends HTMLElement {
       values,
       params,
       pot,
+      recipeKind,
       canBrew: Boolean(brewAvailable) && !running && !standby && !waking && !pot && IDLE.includes(status) && params.length > 0,
       hint,
     };
@@ -836,6 +874,12 @@ class CremalinkCard extends HTMLElement {
       entity_id: entity,
       option,
     });
+  }
+
+  // Whether the integration offers an action (and, if given, that field of it).
+  _can(service, field) {
+    const known = this._hass?.services?.cremalink_ha?.[service];
+    return Boolean(known) && (!field || Boolean(known.fields?.[field]));
   }
 
   // An action of the integration while `flag` shows its button as working; true on success.
@@ -910,9 +954,14 @@ class CremalinkCard extends HTMLElement {
     }
   }
 
+  // One list per machine: two machines in one Home Assistant offer different drinks.
+  _cacheKey() {
+    return `cremalink-card-cache-${this._found.deviceId}`;
+  }
+
   _loadCache() {
     try {
-      return JSON.parse(localStorage.getItem("cremalink-card-cache") || "{}") || {};
+      return JSON.parse(localStorage.getItem(this._cacheKey()) || "{}") || {};
     } catch (e) {
       return {};
     }
@@ -945,7 +994,7 @@ class CremalinkCard extends HTMLElement {
     }
     if (!changed) return;
     try {
-      localStorage.setItem("cremalink-card-cache", JSON.stringify(this._cache));
+      localStorage.setItem(this._cacheKey(), JSON.stringify(this._cache));
     } catch (e) {
       /* storage not available */
     }
@@ -996,7 +1045,10 @@ class CremalinkCard extends HTMLElement {
   _update() {
     const hass = this._hass;
     if (!hass || !this._config) return;
-    if (!this._found) this._found = this._discover();
+    if (!this._found) {
+      this._found = this._discover();
+      this._cache = this._found ? this._loadCache() : {};
+    }
     if (!this._found) {
       this._sig = null;
       this.shadowRoot.innerHTML = `<ha-card><div style="padding:16px">${this._t("no_device")}</div></ha-card>`;
@@ -1022,6 +1074,7 @@ class CremalinkCard extends HTMLElement {
     for (const [entity, value] of Object.entries(this._pending)) {
       if (Number(hass.states[entity]?.state) === value) delete this._pending[entity];
     }
+    if (this._state("cremalink_recipe_kind")?.state !== "my_recipe") this._resetArmed = null;
     const recipeAttrs = this._state("recipe")?.attributes || {};
     const status = this._state("cremalink_status_name");
     const sig = [
@@ -1032,6 +1085,8 @@ class CremalinkCard extends HTMLElement {
       [...this._busy].join(","),
       JSON.stringify(this._picking),
       String(this._saving),
+      this._resetArmed,
+      this._resetting,
       JSON.stringify(this._pending),
       this._message,
       this._maintOpen,
@@ -1041,6 +1096,7 @@ class CremalinkCard extends HTMLElement {
       this._config.show_default_profiles === true,
       this._config.tab_labels !== false,
       Object.keys(recipeAttrs.option_beverages || {}).length,
+      (recipeAttrs.savable_params || []).join(","),
       JSON.stringify(recipeAttrs.option_icons || {}),
       (recipeAttrs.favorite_beverages || []).join(","),
       this._state("cremalink_last_report") ? this._since(this._state("cremalink_last_report").state) : "",
@@ -1423,8 +1479,7 @@ class CremalinkCard extends HTMLElement {
       .map((o) => {
         const asked = picking === o;
         const sel = live && (asked || (picking === undefined && o === st.state));
-        // a custom recipe is drawn like the drink its picture number stands for
-        const key = SYMBOL_DRINK[icons[o]] || o;
+        const key = drinkKey(o, ids[o], icons);
         const visual = asked ? `<ha-icon icon="mdi:loading" class="spin"></ha-icon>` : this._drinkVisual(key, "d-pic");
         return `<button class="drink ${sel ? "sel" : ""} ${asked ? "working" : ""}" data-act="drink" data-entity="${esc(st.entity_id)}" data-value="${esc(o)}"
             aria-pressed="${sel}" aria-busy="${asked}" ${locked ? "disabled" : ""}>
@@ -1436,14 +1491,20 @@ class CremalinkCard extends HTMLElement {
 
   _sliders(f) {
     if (!f.params.length || f.pot) return "";
-    const recipe = this._state("recipe");
     const rows = f.params
       .map((st) => {
         const over = st.attributes.overridden ? `<span class="dot" title="${this._t("overridden")}" aria-label="${this._t("overridden")}"></span>` : "";
         return `<div class="slider"><div class="s-label">${esc(this._label(st))}${over}</div>${this._stepper(st)}</div>`;
       })
       .join("");
-    return `<div class="section"><div class="sliders">${rows}</div>${this._saveBar(f)}</div>`;
+    return `<div class="section">${this._recipeKind(f)}<div class="sliders">${rows}</div>${this._saveBar(f)}${this._resetBar(f)}</div>`;
+  }
+
+  _recipeKind(f) {
+    const kind = f.recipeKind;
+    if (!kind || kind === "unknown") return "";
+    const icon = kind === "my_recipe" ? "mdi:star-outline" : kind === "custom" ? "mdi:account-edit-outline" : "mdi:coffee-outline";
+    return `<div class="recipe-kind ${esc(kind)}"><ha-icon icon="${icon}"></ha-icon><span>${this._t(`kind_${kind}`)}</span></div>`;
   }
 
   // Changed amounts of one of your own recipes can stay in the recipe (the machine stores
@@ -1452,12 +1513,16 @@ class CremalinkCard extends HTMLElement {
   // cold to-go drinks the machine keeps the coffee, milk and water amounts fixed.
   _savableChanges(f, id) {
     const fields = { 1: "coffee", 2: "taste", 9: "milk", 15: "water", 13: "tea_temperature" };
-    const fixed = isColdSave(id) ? [1, 9, 15] : [];
+    // The integration names what this machine stores; the rule for cold drinks is only
+    // for integrations that do not (it holds for the Eletta, not for the PrimaDonna Soul).
+    const savable = this._state("recipe")?.attributes?.savable_params;
+    const fixed = !Array.isArray(savable) && isColdSave(id) ? [1, 9, 15] : [];
     const custom = id >= 230 && id <= 235;
     const out = {};
     for (const st of f.params) {
       const pid = st.attributes.param_id;
       if (!st.attributes.overridden || !fields[pid] || fixed.includes(pid)) continue;
+      if (Array.isArray(savable) && !savable.includes(pid)) continue;
       if (custom && pid === 13) continue; // a custom place has no tea temperature
       const pending = this._pending[st.entity_id];
       out[fields[pid]] = pending !== undefined ? pending : Number(st.state);
@@ -1475,7 +1540,9 @@ class CremalinkCard extends HTMLElement {
     // While saving, the bar stays (the reloaded values may already match).
     if (!this._saving && !Object.keys(this._savableChanges(f, id)).length) return "";
     const custom = id >= 230 && id <= 235;
-    const off = f.running || !f.canBrew || this._saving ? "disabled" : "";
+    const service = custom ? "save_recipe" : "save_drink";
+    if (!this._can(service)) return "";
+    const off = f.running || !f.canBrew || this._saving || this._resetting ? "disabled" : "";
     // The pressed button shows what is going on; saving and brewing can take ~30 s.
     const label = (brew, text) =>
       this._saving === (brew ? "brew" : "save")
@@ -1483,8 +1550,8 @@ class CremalinkCard extends HTMLElement {
         : `<span>${this._t(text)}</span>`;
     return `<div class="savebar">
       <div class="actions">
-        <button class="btn ${this._saving === "save" ? "working" : ""}" data-act="save-changes" data-brew="0" aria-busy="${this._saving === "save"}" ${off}>${label(false, custom ? "sc_save" : "sc_save_profile")}</button>
-        <button class="btn ${this._saving === "brew" ? "working" : ""}" data-act="save-changes" data-brew="1" aria-busy="${this._saving === "brew"}" ${off}>${label(true, "sc_save_brew")}</button>
+        <button class="btn ${this._saving === "save" ? "working" : ""}" data-act="save-changes" data-brew="0" aria-busy="${this._saving === "save"}" ${off}>${label(false, custom ? "sc_save" : "sc_save_my_recipe")}</button>
+        ${this._can(service, "brew") ? `<button class="btn ${this._saving === "brew" ? "working" : ""}" data-act="save-changes" data-brew="1" aria-busy="${this._saving === "brew"}" ${off}>${label(true, "sc_save_brew")}</button>` : ""}
       </div></div>`;
   }
 
@@ -1509,6 +1576,50 @@ class CremalinkCard extends HTMLElement {
     await this._action("_saving", brew ? "brew" : "save", service, data);
   }
 
+  // Resetting is a separate machine write, not a save mode: show it only for
+  // a modified standard recipe and make the second tap send it.
+  _resetBar(f) {
+    const reset = this._state("reset_recipe");
+    if (!reset || (!this._resetting && (f.recipeKind !== "my_recipe" || reset.state === "unavailable"))) return "";
+    const busy = this._resetting;
+    const off = f.running || this._saving || busy ? "disabled" : "";
+    const recipe = this._state("recipe")?.state || "";
+    const armed = this._resetArmed === `${reset.entity_id}|${recipe}`;
+    const label = busy
+      ? this._spin(this._t("resetting"))
+      : `<ha-icon icon="mdi:restore"></ha-icon><span>${this._t(armed ? "reset_recipe_confirm" : "reset_recipe")}</span>`;
+    return `<div class="resetbar"><button class="btn danger" data-act="reset-recipe" data-entity="${esc(reset.entity_id)}" data-value="${esc(recipe)}" aria-busy="${busy}" ${off}>${label}</button></div>`;
+  }
+
+  async _resetRecipe(entity, recipe) {
+    const key = `${entity}|${recipe || ""}`;
+    if (!entity || this._resetting) return;
+    clearTimeout(this._timers.resetRecipe);
+    if (this._resetArmed !== key) {
+      this._resetArmed = key;
+      this._timers.resetRecipe = setTimeout(() => {
+        this._resetArmed = null;
+        this._refresh();
+      }, 5000);
+      this._refresh();
+      return;
+    }
+    this._resetArmed = null;
+    // A button entity changes its state before the press is carried out, so the
+    // spinner follows the action itself (the machine confirms within seconds).
+    this._resetting = true;
+    this._message = "";
+    this._refresh();
+    try {
+      await this._service("button", "press", { entity_id: entity });
+    } catch (err) {
+      this._error(err);
+    } finally {
+      this._resetting = false;
+      this._refresh();
+    }
+  }
+
   _brew(f) {
     const brew = this._state("brew_recipe");
     if (!brew) return "";
@@ -1524,7 +1635,7 @@ class CremalinkCard extends HTMLElement {
     const label = busy ? this._t("starting") : this._t("brew");
     const icon = busy ? "mdi:loading" : "mdi:coffee";
     const spin = busy ? "spin" : "";
-    const enabled = f.canBrew && !busy && !this._saving;
+    const enabled = f.canBrew && !busy && !this._saving && !this._resetting;
     return `
       <div class="brew">
         <button class="btn primary big ${busy ? "working" : ""}" data-act="brew" data-entity="${esc(brew.entity_id)}" aria-busy="${busy}" ${enabled ? "" : "disabled"}>
@@ -1585,7 +1696,7 @@ class CremalinkCard extends HTMLElement {
     const bars =
       this._bar("stat_grounds_container_percentage", this._t("grounds")) +
       this._bar("stat_descale_remaining", this._t("descale"), true) +
-      this._bar("stat_filter_remaining", this._t("filter"), true);
+      (this._hide.includes("filter") ? "" : this._bar("stat_filter_remaining", this._t("filter"), true));
     const counter = (tk, label) => {
       const st = this._state(tk);
       return st && !EMPTY.includes(st.state)
@@ -1727,8 +1838,14 @@ class CremalinkCard extends HTMLElement {
           .seg-btn { padding: 0 4px; font-size: 13px; }
         }
         .section-title { font-size: 14px; color: var(--secondary-text-color); margin-bottom: 6px; }
-        .savebar { margin-top: 10px; }
+        .recipe-kind { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px;
+          padding: 3px 9px; border-radius: 999px; border: 1px solid var(--divider-color);
+          font-size: 12px; color: var(--secondary-text-color); }
+        .recipe-kind.my_recipe { color: var(--accent-color); border-color: var(--accent-color); }
+        .recipe-kind ha-icon { --mdc-icon-size: 16px; }
+        .savebar, .resetbar { margin-top: 10px; }
         .savebar .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+        .resetbar .btn { width: 100%; }
         .drinks { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px;
           max-height: 232px; overflow-y: auto; padding: 2px; }
         .drink { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -2021,6 +2138,8 @@ Object.assign(TEXT.en, {
   fav_section: "Favorites",
   fav_profile: "Profile {name}",
   fav_hint: "Drag the drinks into your order, the top one comes first on the machine.",
+  fav_save_ha: "Save favorites",
+  fav_hint_ha: "Drag the drinks into your order. The list belongs to this profile and is kept in Home Assistant, not on the machine.",
   fav_empty: "No favorites yet. Add one below.",
   fav_add: "Add a drink …",
   fav_save: "Send to the machine",
@@ -2069,6 +2188,8 @@ Object.assign(TEXT.de, {
   fav_section: "Favoriten",
   fav_profile: "Profil {name}",
   fav_hint: "Zieh die Getränke in deine Reihenfolge, das oberste steht an der Maschine vorn.",
+  fav_save_ha: "Favoriten speichern",
+  fav_hint_ha: "Zieh die Getränke in deine Reihenfolge. Die Liste gehört zu diesem Profil und liegt in Home Assistant, nicht an der Maschine.",
   fav_empty: "Noch keine Favoriten. Füg unten eins hinzu.",
   fav_add: "Getränk hinzufügen …",
   fav_save: "Auf die Maschine schicken",
@@ -2224,7 +2345,7 @@ class CremalinkAdminCard extends CremalinkCard {
             select: {
               multiple: true,
               mode: "list",
-              options: ["title", "favorites", "custom", "settings", "maintenance"].map((v) => ({ value: v, label: uiText(`ed_hide_${v}`) })),
+              options: ["title", "favorites", "custom", "settings", "maintenance", "filter"].map((v) => ({ value: v, label: uiText(`ed_hide_${v}`) })),
             },
           },
         },
@@ -2430,7 +2551,7 @@ class CremalinkAdminCard extends CremalinkCard {
 
   _customSection(known) {
     // Only while the machine is awake: it cannot confirm anything in standby.
-    if (!known.live) return "";
+    if (!known.live || !this._can("save_recipe")) return "";
     const lang = (this._hass?.language || "en").split("-")[0];
     const names = DISPLAY_PICTURES[lang] || DISPLAY_PICTURES.en;
     const places = [1, 2, 3, 4, 5, 6]
@@ -2557,7 +2678,7 @@ class CremalinkAdminCard extends CremalinkCard {
       const dirty = JSON.stringify(draft) !== machineJson;
       const rows = draft
         .map((o, i) => {
-          const key = SYMBOL_DRINK[known.icons[o]] || o;
+          const key = drinkKey(o, known.ids[o], known.icons);
           const visual = this._drinkVisual(key, "pic");
           const k = esc(o);
           return `<li class="fav" data-key="${k}">
@@ -2569,6 +2690,7 @@ class CremalinkAdminCard extends CremalinkCard {
           </li>`;
         })
         .join("");
+      const source = known.st.attributes.favorites_source;
       const free = known.options.filter((o) => Number.isInteger(known.ids[o]) && !draft.includes(o));
       const full = draft.length >= MAX_FAVORITES;
       const add = `<select data-fav="add" aria-label="${this._t("fav_add")}" ${full || !free.length || this._saving ? "disabled" : ""}>
@@ -2576,16 +2698,17 @@ class CremalinkAdminCard extends CremalinkCard {
           ${free.map((o) => `<option value="${esc(o)}">${esc(this._hass.formatEntityState(known.st, o))}</option>`).join("")}</select>`;
       const canSave = dirty && known.live && !this._saving;
       const notes = [full ? this._t("fav_max") : "", !known.live ? this._t("asleep") : ""].filter(Boolean).join(" ");
-      const favInner = `<p class="hint">${this._t("fav_hint")}</p>
+      const favInner = `<p class="hint">${this._t(source === "home_assistant" ? "fav_hint_ha" : "fav_hint")}</p>
         ${draft.length ? `<ol class="favs">${rows}</ol>` : `<p class="note">${this._t("fav_empty")}</p>`}
         <div class="addrow">${add}</div>
         ${notes ? `<p class="note">${notes}</p>` : ""}
         ${this._msgAt === "fav" ? this._msgHtml() : ""}
         <div class="actions">
-          <button class="btn primary ${this._saving ? "working" : ""}" data-fav="save" aria-busy="${!!this._saving}" ${canSave ? "" : "disabled"}>${this._saving ? this._spin(this._t("saving")) : this._t("fav_save")}</button>
+          <button class="btn primary ${this._saving ? "working" : ""}" data-fav="save" aria-busy="${!!this._saving}" ${canSave ? "" : "disabled"}>${this._saving ? this._spin(this._t("saving")) : this._t(source === "home_assistant" ? "fav_save_ha" : "fav_save")}</button>
           <button class="btn" data-fav="reset" ${dirty && !this._saving ? "" : "disabled"}>${this._t("fav_reset")}</button>
         </div>`;
-      favorites = this._fold("toggle-fav", this._favOpen, this._t("fav_section"), favInner);
+      // "machine": the integration can read this machine's own list, but not change it
+      if (this._can("set_favorites") && source !== "machine") favorites = this._fold("toggle-fav", this._favOpen, this._t("fav_section"), favInner);
     }
     // Was the message already shown next to the buttons that caused it?
     const inline =
