@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Most problems go away with the newest cremalink-ha. Its newest versions are pre-releases, so allow beta versions for lodzen/cremalink-ha in the Marketplace (or HACS) and update first.
+        Most problems go away with the newest cremalink-ha, so please update first.
   - type: input
     id: card
     attributes:
@@ -19,7 +19,7 @@ body:
     attributes:
       label: cremalink-ha version
       description: Settings › Devices & services › Cremalink, or the Marketplace (or HACS).
-      placeholder: "2.0.0.dev16"
+      placeholder: "2.0.0"
     validations:
       required: true
   - type: input

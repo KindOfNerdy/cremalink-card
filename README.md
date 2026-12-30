@@ -28,7 +28,7 @@ Lovelace cards for coffee machines set up with the [cremalink-ha](https://github
 
 ## Requirements
 
-- Home Assistant with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration, `2.0.0.dev16` or newer. It is a pre-release, so allow beta versions for it in the Marketplace (or HACS). The recipe-type badge, *Restore standard recipe*, save buttons on the PrimaDonna Soul and the Soul's favorites need `2.0.0.dev17` or newer; with older versions they are simply left out.
+- Home Assistant with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration, `2.0.0` or newer.
 - The card finds the machine's entities itself. Entities the integration does not provide are left out.
 
 ## Installation
