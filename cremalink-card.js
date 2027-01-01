@@ -4,7 +4,7 @@
  * Colors and fonts come only from the Home Assistant theme.
  */
 
-const CARD_VERSION = "0.10.2";
+const CARD_VERSION = "0.10.3";
 
 const TEXT = {
   en: {
@@ -210,6 +210,11 @@ const POT_IDS = [23, 122];
 function isColdSave(id) {
   return (id >= 50 && id < 58) || id === 27 || (id >= 120 && id < 125) || (id >= 100 && id < 108) || (id >= 140 && id < 143);
 }
+
+// Home Assistant's number formats that do not follow the language (undefined: the browser's).
+const NUMBER_LANG = { comma_decimal: "en-US", decimal_comma: "de", space_comma: "fr", quote_decimal: "de-CH", none: "en-US", system: undefined };
+// 18.3 + 0.1 is 18.400000000000002 otherwise
+const round2 = (n) => Math.round(n * 100) / 100;
 
 const EMPTY = ["unknown", "unavailable", "none", ""];
 const STANDBY = ["in_standby", "going_to_sleep", "sleeping", "deep_sleep"];
@@ -604,11 +609,14 @@ class CremalinkCard extends HTMLElement {
       }
       const pick = e.target.closest("select[data-act='value']");
       if (pick) {
+        pick.blur(); // the card does not redraw under an open drop-down
         this._type(pick.dataset.entity, pick.value);
         return;
       }
       const el = e.target.closest("select[data-act='select']");
-      if (el) this._select(el.dataset.entity, el.value);
+      if (!el) return;
+      el.blur();
+      this._select(el.dataset.entity, el.value);
     });
     // A picture that does not load (no file for this drink or tab) falls back to the
     // built-in picture or the icon.
@@ -981,7 +989,7 @@ class CremalinkCard extends HTMLElement {
     const a = st.attributes;
     const step = Number(a.step) || 1;
     const base = this._pending[entity] ?? Number(st.state);
-    const next = Math.min(Number(a.max), Math.max(Number(a.min), base + dir * step));
+    const next = Math.min(Number(a.max), Math.max(Number(a.min), round2(base + dir * step)));
     this._pending[entity] = next;
     clearTimeout(this._timers[entity]);
     this._timers[entity] = setTimeout(() => this._setNumber(entity, next), 400);
@@ -1000,7 +1008,7 @@ class CremalinkCard extends HTMLElement {
     }
     const step = Number(a.step) || 1;
     const min = Number(a.min);
-    const snapped = min + Math.round((n - min) / step) * step;
+    const snapped = round2(min + Math.round((n - min) / step) * step);
     const value = Math.min(Number(a.max), Math.max(min, snapped));
     this._pending[entity] = value;
     this._setNumber(entity, value);
@@ -1184,10 +1192,18 @@ class CremalinkCard extends HTMLElement {
     return rtf.format(Math.round(hours / 24), "day");
   }
 
+  // A number the way it is written in the user's language (18.4 or 18,4).
+  _num(v) {
+    const { language, locale } = this._hass;
+    const format = locale?.number_format;
+    const lang = format in NUMBER_LANG ? NUMBER_LANG[format] : language;
+    return Number(v).toLocaleString(lang, { useGrouping: false, numberingSystem: "latn" });
+  }
+
   _fmt(v, unit, tk) {
     // the tea "temperature" has four steps; the machine names them after the tea types
     if (tk === "param_the_temp" && Number.isInteger(Number(v)) && this._t(`tea_${v}`) !== `tea_${v}`) return this._t(`tea_${v}`);
-    return unit ? `${v} ${unit}` : `${v}`;
+    return unit ? `${this._num(v)} ${unit}` : this._num(v);
   }
 
   _tkOf(entityId) {
@@ -1206,7 +1222,7 @@ class CremalinkCard extends HTMLElement {
     const count = Math.floor((max - min) / step) + 1;
     if (Number.isFinite(count) && count > 0 && count <= 300) {
       const values = [];
-      for (let i = 0; i < count; i++) values.push(Math.round((min + i * step) * 100) / 100);
+      for (let i = 0; i < count; i++) values.push(round2(min + i * step));
       if (!values.includes(value)) {
         values.push(value);
         values.sort((x, y) => x - y);
@@ -1217,7 +1233,7 @@ class CremalinkCard extends HTMLElement {
       return `<select class="pick" data-act="value" data-entity="${esc(entity)}" aria-label="${esc(label)}" ${off}>${options}</select>`;
     }
     return `<label class="val"><input data-act="type" data-entity="${esc(entity)}" type="text" inputmode="decimal"
-        value="${esc(value)}" aria-label="${esc(label)}" ${off}><span class="unit">${esc(unit)}</span></label>`;
+        value="${esc(this._num(value))}" aria-label="${esc(label)}" ${off}><span class="unit">${esc(unit)}</span></label>`;
   }
 
   _stepper(st, loading = false) {
@@ -1921,7 +1937,7 @@ class CremalinkCard extends HTMLElement {
         .savebar, .resetbar { margin-top: 10px; }
         .savebar .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
         .resetbar .btn { width: 100%; }
-        .drinks { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px;
+        .drinks { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); grid-auto-rows: max-content; gap: 6px;
           max-height: 232px; overflow-y: auto; padding: 2px; }
         .drink { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
           gap: 4px; padding: 8px 4px; min-height: 76px; text-align: center; cursor: pointer;
