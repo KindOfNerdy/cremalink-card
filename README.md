@@ -28,7 +28,7 @@ Lovelace cards for coffee machines set up with the [cremalink-ha](https://github
 
 ## Requirements
 
-- Home Assistant with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration, `2.0.0` or newer.
+- Home Assistant with the [cremalink-ha](https://github.com/lodzen/cremalink-ha) integration, `2.0.2` or newer.
 - The card finds the machine's entities itself. Entities the integration does not provide are left out.
 
 ## Installation
@@ -164,7 +164,7 @@ It is no longer needed. Uninstall it, then remove the integration and add it aga
 
 ### The Coffee Link app can't find the machine while Home Assistant uses it
 
-That's expected. The machine talks to one app at a time. About 5 minutes after the last command from Home Assistant, the Coffee Link app works again.
+That's expected. The machine talks to one app at a time. Home Assistant stays connected for 10 minutes after you last used it. About 5 minutes later, the Coffee Link app works again.
 
 ### Still stuck?
 
