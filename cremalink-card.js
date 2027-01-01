@@ -4,7 +4,7 @@
  * Colors and fonts come only from the Home Assistant theme.
  */
 
-const CARD_VERSION = "0.10.0";
+const CARD_VERSION = "0.10.1";
 
 const TEXT = {
   en: {
@@ -485,6 +485,50 @@ function tabOf(option, id) {
   return "hot";
 }
 
+// ---- redrawing ------------------------------------------------------------
+
+const alike = (a, b) => a.nodeName === b.nodeName && a.getAttribute?.("key") === b.getAttribute?.("key");
+
+// Makes the content of `box` the same as that of `next` and keeps every element that stays.
+// A card built anew on every change flickers, loses taps and makes the page jump. An element
+// that may come or go tells with `key` which one it is.
+function morph(box, next) {
+  let old = box.firstChild;
+  for (const el of [...next.childNodes]) {
+    let hit = old;
+    while (hit && !alike(hit, el)) hit = hit.nextSibling;
+    if (!hit) {
+      box.insertBefore(el, old);
+      continue;
+    }
+    while (old !== hit) {
+      const gone = old;
+      old = old.nextSibling;
+      gone.remove();
+    }
+    old = hit.nextSibling;
+    if (hit.nodeType !== Node.ELEMENT_NODE) {
+      if (hit.nodeValue !== el.nodeValue) hit.nodeValue = el.nodeValue;
+      continue;
+    }
+    // elements of Home Assistant may have added something of their own
+    const foreign = el.localName.includes("-");
+    if (!foreign) for (const { name } of [...hit.attributes]) if (!el.hasAttribute(name)) hit.removeAttribute(name);
+    for (const { name, value } of el.attributes) if (hit.getAttribute(name) !== value) hit.setAttribute(name, value);
+    if (!foreign || el.firstChild) morph(hit, el);
+    // what was typed or picked does not follow the attributes
+    if (hit.localName === "input") {
+      if (hit.type === "checkbox") hit.checked = el.hasAttribute("checked");
+      else if (hit.value !== el.value) hit.value = el.value;
+    } else if (hit.localName === "select" && hit.selectedIndex !== el.selectedIndex) hit.selectedIndex = el.selectedIndex;
+  }
+  while (old) {
+    const gone = old;
+    old = old.nextSibling;
+    gone.remove();
+  }
+}
+
 class CremalinkCard extends HTMLElement {
   constructor() {
     super();
@@ -499,6 +543,8 @@ class CremalinkCard extends HTMLElement {
     this._resetting = false;
     this._timers = {};
     this._message = "";
+    this._broken = new Set(); // pictures that did not load
+    this._shown = null; // sliders, recipe kind and reset button as last shown with values
     const open = this._loadOpen();
     this._maintOpen = open.maint === true;
     this._settingsOpen = open.settings === true;
@@ -571,10 +617,12 @@ class CremalinkCard extends HTMLElement {
       (e) => {
         const img = e.target;
         if (img?.matches?.("img[data-drink]")) {
+          this._broken.add(img.getAttribute("src"));
           img.outerHTML = this._drinkFallback(img.dataset.drink, img.className);
           return;
         }
         if (!img?.matches?.("img[data-icon]")) return;
+        this._broken.add(img.getAttribute("src"));
         const icon = document.createElement("ha-icon");
         icon.setAttribute("icon", img.dataset.icon);
         img.replaceWith(icon);
@@ -689,7 +737,16 @@ class CremalinkCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const old = this._hass;
     this._hass = hass;
+    // most changes in Home Assistant are about other devices
+    if (
+      old &&
+      this._found &&
+      ["language", "formatEntityState", "services", "entities"].every((k) => old[k] === hass[k]) &&
+      Object.values(this._found.entities).every((id) => old.states[id] === hass.states[id])
+    )
+      return;
     this._update();
   }
 
@@ -715,6 +772,7 @@ class CremalinkCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this._broken.clear(); // the pictures may load this time
     // keeps "reported 2 min ago" current between state changes
     this._ticker = setInterval(() => {
       if (this._hass) this._update();
@@ -813,13 +871,15 @@ class CremalinkCard extends HTMLElement {
     const brewAvailable = brew && brew.state !== "unavailable";
     const kind = this._state("cremalink_recipe_kind")?.state;
     const recipeKind = EMPTY.includes(kind) ? undefined : kind;
+    // the values of the picked drink are on their way
+    const loading = Boolean(recipe) && recipe.state !== "unavailable" && !params.length && !running && !pot;
     let hint = "";
     if (offline) hint = "hint_offline";
     else if (noResponse) hint = "hint_no_response";
     else if (standby) hint = "hint_standby";
     else if (waking) hint = "hint_waking";
     else if (pot) hint = "hint_pot";
-    else if (recipe && recipe.state !== "unavailable" && !params.length && !running) hint = "hint_loading";
+    else if (loading) hint = "hint_loading";
     else if (values === "default" && !running) hint = "hint_defaults";
     else if (!brewAvailable) hint = "hint_busy";
     else if (!running && status && !IDLE.includes(status)) hint = "hint_busy";
@@ -832,6 +892,7 @@ class CremalinkCard extends HTMLElement {
       values,
       params,
       pot,
+      loading,
       recipeKind,
       canBrew: Boolean(brewAvailable) && !running && !standby && !waking && !pot && IDLE.includes(status) && params.length > 0,
       hint,
@@ -1012,7 +1073,7 @@ class CremalinkCard extends HTMLElement {
 
   // An error message, only while there is one (it takes no room otherwise).
   _msgHtml() {
-    return this._message ? `<div class="msg" role="alert">${esc(this._message)}</div>` : "";
+    return this._message ? `<div class="msg" key="msg" role="alert">${esc(this._message)}</div>` : "";
   }
 
   // Shows an error in the user's language: errors of the integration carry a
@@ -1050,7 +1111,7 @@ class CremalinkCard extends HTMLElement {
     }
     if (!this._found) {
       this._sig = null;
-      this.shadowRoot.innerHTML = `<ha-card><div style="padding:16px">${this._t("no_device")}</div></ha-card>`;
+      this._paint(`<div key="none" style="padding:16px">${this._t("no_device")}</div>`);
       return;
     }
     // do not redraw under an open drop-down or while typing
@@ -1158,15 +1219,15 @@ class CremalinkCard extends HTMLElement {
         value="${esc(value)}" aria-label="${esc(label)}" ${off}><span class="unit">${esc(unit)}</span></label>`;
   }
 
-  _stepper(st) {
+  _stepper(st, loading = false) {
     const entity = st.entity_id;
     const pending = this._pending[entity];
     const value = pending !== undefined ? pending : Number(st.state);
     const unit = st.attributes.unit_of_measurement || "";
-    const off = "";
+    const off = loading ? "disabled" : "";
     return `<div class="stepper">
       <button data-act="step" data-entity="${esc(entity)}" data-dir="-1" ${off} aria-label="-"><ha-icon icon="mdi:minus"></ha-icon></button>
-      ${this._valueField(entity, st, value, unit, off)}
+      ${loading ? `<span class="val">…</span>` : this._valueField(entity, st, value, unit, off)}
       <button data-act="step" data-entity="${esc(entity)}" data-dir="1" ${off} aria-label="+"><ha-icon icon="mdi:plus"></ha-icon></button>
     </div>`;
   }
@@ -1260,7 +1321,7 @@ class CremalinkCard extends HTMLElement {
     const i = this._headInfo(f);
     const report = this._state("cremalink_last_report");
     return `
-      <div class="head">
+      <div class="head" key="head">
         <div class="visual">${i.visual}</div>
         <div class="text">
           <div class="name">${esc(i.name)}</div>
@@ -1269,7 +1330,7 @@ class CremalinkCard extends HTMLElement {
           ${f.noResponse ? `<div class="sub">${this._t(f.hint)}</div>` : ""}
         </div>
         ${this._powerBtn()}
-        ${i.showBar ? `<div class="bar"><div style="width:${i.pct}%;background:${i.barColor}"></div></div>` : ""}
+        ${i.showBar ? `<div class="bar" key="bar"><div style="width:${i.pct}%;background:${i.barColor}"></div></div>` : ""}
       </div>`;
   }
 
@@ -1314,7 +1375,7 @@ class CremalinkCard extends HTMLElement {
   _alertsTile(f) {
     const active = this._activeAlarms(f);
     const line = (icon, text, cls, entity = "") => `
-      <div class="a-line ${cls}" data-act="row" ${entity ? `data-entity="${esc(entity)}"` : ""} role="button" tabindex="0">
+      <div class="a-line ${cls}" key="${esc(entity)}" data-act="row" ${entity ? `data-entity="${esc(entity)}"` : ""} role="button" tabindex="0">
         <ha-icon icon="${esc(icon)}"></ha-icon><span>${esc(text)}</span></div>`;
     const lines = active.length
       ? active.map((st) => line("mdi:alert-circle-outline", this._dated(this._label(st), f), this._severity(st), st.entity_id))
@@ -1393,13 +1454,14 @@ class CremalinkCard extends HTMLElement {
       .map((st) => `<span class="chip ${this._severity(st)}"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${esc(this._label(st))}</span>`)
       .join("");
     const fault = active.some((st) => this._severity(st) === "fault");
-    return `<div class="alarms ${fault ? "fault" : ""}" role="status"><div class="alarms-title">${esc(this._dated(this._t("alarms"), f))}</div><div class="chips">${chips}</div></div>`;
+    return `<div class="alarms ${fault ? "fault" : ""}" key="alarms" role="status"><div class="alarms-title">${esc(this._dated(this._t("alarms"), f))}</div><div class="chips">${chips}</div></div>`;
   }
 
   _tabVisual(tab) {
     const pattern = this._config.images?.tabs;
-    return pattern
-      ? `<img class="t-pic" src="${esc(String(pattern).replace("{tab}", tab))}" data-icon="${TAB_ICON[tab]}" alt="">`
+    const src = pattern && String(pattern).replace("{tab}", tab);
+    return src && !this._broken.has(src)
+      ? `<img class="t-pic" src="${esc(src)}" data-icon="${TAB_ICON[tab]}" alt="">`
       : `<ha-icon icon="${TAB_ICON[tab]}"></ha-icon>`;
   }
 
@@ -1412,7 +1474,7 @@ class CremalinkCard extends HTMLElement {
   // picture, else (drink_icons: true, or a drink without one) its icon. `cls` sizes it.
   _drinkVisual(key, cls) {
     const picture = this._drinkPicture(key);
-    if (picture) return `<img class="${cls}" src="${esc(picture)}" data-drink="${esc(key)}" alt="" loading="lazy">`;
+    if (picture && !this._broken.has(picture)) return `<img class="${cls}" src="${esc(picture)}" data-drink="${esc(key)}" alt="" loading="lazy">`;
     return this._drinkFallback(key, cls);
   }
 
@@ -1466,7 +1528,7 @@ class CremalinkCard extends HTMLElement {
         const selKind = options.includes(known.state) && tabOf(known.state, ids[known.state]) === "togo" ? togoKind(known.state, ids[known.state]) : null;
         const kind = this._togo && kinds[this._togo].length ? this._togo : selKind || "hot";
         shown = kinds[kind];
-        sub = `<div class="seg sub" role="radiogroup">${["hot", "cold"]
+        sub = `<div class="seg sub" key="sub" role="radiogroup">${["hot", "cold"]
           .map(
             (k) => `<button class="seg-btn ${k === kind ? "on" : ""}" role="radio" aria-checked="${k === kind}" data-act="togo" data-value="${k}">
               <ha-icon icon="${TAB_ICON[k]}"></ha-icon>${this._t(`tab_${k}`)}</button>`
@@ -1479,31 +1541,41 @@ class CremalinkCard extends HTMLElement {
         const asked = picking === o;
         const sel = live && (asked || (picking === undefined && o === st.state));
         const key = drinkKey(o, ids[o], icons);
-        const visual = asked ? `<ha-icon icon="mdi:loading" class="spin"></ha-icon>` : this._drinkVisual(key, "d-pic");
-        return `<button class="drink ${sel ? "sel" : ""} ${asked ? "working" : ""}" data-act="drink" data-entity="${esc(st.entity_id)}" data-value="${esc(o)}"
+        let visual = this._drinkVisual(key, "d-pic");
+        if (asked) {
+          // the spinner takes the room of the picture, so the tile keeps its height
+          const icon = visual.startsWith("<ha-icon");
+          visual = `<span class="${icon ? "" : "d-wait"}" key="wait">${this._spin()}</span>`;
+        }
+        return `<button key="${esc(o)}" class="drink ${sel ? "sel" : ""} ${asked ? "working" : ""}" data-act="drink" data-entity="${esc(st.entity_id)}" data-value="${esc(o)}"
             aria-pressed="${sel}" aria-busy="${asked}" ${locked ? "disabled" : ""}>
             ${visual}<span class="d-name">${esc(this._hass.formatEntityState(st, o))}</span></button>`;
       })
       .join("");
-    return `<div class="section"><div class="tabs ${labels ? "" : "icons"}" role="tablist">${tabs}</div>${sub}<div class="drinks">${tiles}</div></div>`;
+    return `<div class="section" key="recipes"><div class="tabs ${labels ? "" : "icons"}" role="tablist">${tabs}</div>${sub}<div class="drinks" key="${tab}">${tiles}</div></div>`;
   }
 
+  // Picking a drink empties the values for a few seconds. The sliders stay where they are
+  // meanwhile, without values, so the brew button below does not jump up and down.
   _sliders(f) {
-    if (!f.params.length || f.pot) return "";
-    const rows = f.params
+    if (f.pot) return "";
+    if (f.params.length) this._shown = { params: f.params, kind: f.recipeKind, reset: this._resetBar(f) !== "" };
+    else if (!f.loading || !this._shown) return "";
+    const rows = (f.loading ? this._shown.params : f.params)
       .map((st) => {
-        const over = st.attributes.overridden ? `<span class="dot" title="${this._t("overridden")}" aria-label="${this._t("overridden")}"></span>` : "";
-        return `<div class="slider"><div class="s-label">${esc(this._label(st))}${over}</div>${this._stepper(st)}</div>`;
+        const over = !f.loading && st.attributes.overridden ? `<span class="dot" title="${this._t("overridden")}" aria-label="${this._t("overridden")}"></span>` : "";
+        return `<div class="slider" key="${esc(st.entity_id)}"><div class="s-label">${esc(this._label(st))}${over}</div>${this._stepper(st, f.loading)}</div>`;
       })
       .join("");
-    return `<div class="section">${this._recipeKind(f)}<div class="sliders">${rows}</div>${this._saveBar(f)}${this._resetBar(f)}</div>`;
+    return `<div class="section" key="sliders">${this._recipeKind(f)}<div class="sliders">${rows}</div>${this._saveBar(f)}${this._resetBar(f)}</div>`;
   }
 
   _recipeKind(f) {
+    if (f.loading && this._shown?.kind) return `<div class="recipe-kind" key="kind">${this._spin(this._t("hint_loading"))}</div>`;
     const kind = f.recipeKind;
     if (!kind) return "";
     const icon = kind === "my_recipe" ? "mdi:star-outline" : kind === "custom" ? "mdi:account-edit-outline" : "mdi:coffee-outline";
-    return `<div class="recipe-kind ${esc(kind)}"><ha-icon icon="${icon}"></ha-icon><span>${this._t(`kind_${kind}`)}</span></div>`;
+    return `<div class="recipe-kind ${esc(kind)}" key="kind"><ha-icon icon="${icon}"></ha-icon><span>${this._t(`kind_${kind}`)}</span></div>`;
   }
 
   // Changed amounts of one of your own recipes can stay in the recipe (the machine stores
@@ -1547,7 +1619,7 @@ class CremalinkCard extends HTMLElement {
       this._saving === (brew ? "brew" : "save")
         ? this._spin(this._t(brew ? "sc_saving_brew" : "saving"))
         : `<span>${this._t(text)}</span>`;
-    return `<div class="savebar">
+    return `<div class="savebar" key="save">
       <div class="actions">
         <button class="btn ${this._saving === "save" ? "working" : ""}" data-act="save-changes" data-brew="0" aria-busy="${this._saving === "save"}" ${off}>${label(false, custom ? "sc_save" : f.recipeKind ? "sc_save_my_recipe" : "sc_save_profile")}</button>
         ${this._can(service, "brew") ? `<button class="btn ${this._saving === "brew" ? "working" : ""}" data-act="save-changes" data-brew="1" aria-busy="${this._saving === "brew"}" ${off}>${label(true, "sc_save_brew")}</button>` : ""}
@@ -1579,15 +1651,16 @@ class CremalinkCard extends HTMLElement {
   // a modified standard recipe and make the second tap send it.
   _resetBar(f) {
     const reset = this._state("reset_recipe");
-    if (!reset || (!this._resetting && (f.recipeKind !== "my_recipe" || reset.state === "unavailable"))) return "";
+    const held = f.loading && this._shown?.reset;
+    if (!reset || (!this._resetting && !held && (f.recipeKind !== "my_recipe" || reset.state === "unavailable"))) return "";
     const busy = this._resetting;
-    const off = f.running || this._saving || busy ? "disabled" : "";
+    const off = f.running || this._saving || busy || held ? "disabled" : "";
     const recipe = this._state("recipe")?.state || "";
     const armed = this._resetArmed === `${reset.entity_id}|${recipe}`;
     const label = busy
       ? this._spin(this._t("resetting"))
       : `<ha-icon icon="mdi:restore"></ha-icon><span>${this._t(armed ? "reset_recipe_confirm" : "reset_recipe")}</span>`;
-    return `<div class="resetbar"><button class="btn danger" data-act="reset-recipe" data-entity="${esc(reset.entity_id)}" data-value="${esc(recipe)}" aria-busy="${busy}" ${off}>${label}</button></div>`;
+    return `<div class="resetbar" key="reset"><button class="btn danger" data-act="reset-recipe" data-entity="${esc(reset.entity_id)}" data-value="${esc(recipe)}" aria-busy="${busy}" ${off}>${label}</button></div>`;
   }
 
   async _resetRecipe(entity, recipe) {
@@ -1626,7 +1699,7 @@ class CremalinkCard extends HTMLElement {
     if (f.running) {
       const label = busy ? this._t("stopping") : this._t("stop");
       return `
-      <div class="brew">
+      <div class="brew" key="brew">
         <button class="btn big stop ${busy ? "working" : ""}" data-act="stop" data-entity="${esc(brew.entity_id)}" aria-busy="${busy}" ${busy ? "disabled" : ""}>
           <ha-icon icon="${busy ? "mdi:loading" : "mdi:stop"}" class="${busy ? "spin" : ""}"></ha-icon><span>${label}</span></button>
       </div>`;
@@ -1634,12 +1707,14 @@ class CremalinkCard extends HTMLElement {
     const label = busy ? this._t("starting") : this._t("brew");
     const icon = busy ? "mdi:loading" : "mdi:coffee";
     const spin = busy ? "spin" : "";
+    // above the sliders already, if they are shown
+    const hint = f.hint === "hint_loading" && this._shown?.kind && !this._hide.includes("sliders") ? "" : f.hint;
     const enabled = f.canBrew && !busy && !this._saving && !this._resetting;
     return `
-      <div class="brew">
+      <div class="brew" key="brew">
         <button class="btn primary big ${busy ? "working" : ""}" data-act="brew" data-entity="${esc(brew.entity_id)}" aria-busy="${busy}" ${enabled ? "" : "disabled"}>
           <ha-icon icon="${icon}" class="${spin}"></ha-icon><span>${label}</span></button>
-        ${f.hint ? `<div class="hint center">${this._t(f.hint)}</div>` : ""}
+        ${hint ? `<div class="hint center">${this._t(hint)}</div>` : ""}
       </div>`;
   }
 
@@ -1685,7 +1760,7 @@ class CremalinkCard extends HTMLElement {
   }
 
   _fold(act, open, title, inner) {
-    return `<div class="fold">
+    return `<div class="fold" key="${act}">
       <button class="fold-toggle" data-act="${act}" aria-expanded="${open}">
         <span>${title}</span><ha-icon icon="${open ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon></button>
       ${open ? inner : ""}</div>`;
@@ -1856,6 +1931,7 @@ class CremalinkCard extends HTMLElement {
         .drink ha-icon { --mdc-icon-size: 26px; color: var(--secondary-text-color); }
         .drink.sel ha-icon { color: var(--primary-color); }
         .d-pic { width: 44px; height: 44px; object-fit: contain; }
+        .d-wait { width: 44px; height: 44px; display: grid; place-items: center; }
         .drink svg.d-pic { color: var(--secondary-text-color); }
         .drink.sel svg.d-pic { color: var(--primary-color); }
         .drink ha-icon.d-pic { width: auto; height: auto; }
@@ -1957,13 +2033,13 @@ class CremalinkCard extends HTMLElement {
       // The profile decides the drink order and the favourites, so it comes first.
       if (!hide.includes("profile")) {
         const p = this._profile();
-        if (p) body += `<div class="section">${p}</div>`;
+        if (p) body += `<div class="section" key="profile">${p}</div>`;
       }
       const left = hide.includes("recipes") ? "" : this._recipes(f);
       let right = hide.includes("sliders") ? "" : this._sliders(f);
       right += this._brew(f);
       right += this._msgHtml();
-      body += `<div class="main"><div class="col">${left}</div><div class="col">${right}</div></div>`;
+      body += `<div class="main" key="main"><div class="col">${left}</div><div class="col">${right}</div></div>`;
     }
     if (mode !== "control") {
       if (!hide.includes("maintenance")) body += this._maintenance();
@@ -1974,44 +2050,20 @@ class CremalinkCard extends HTMLElement {
   }
 
   _paint(body) {
-    // Keep the card's height and the drinks list's scroll position while the content is
-    // rebuilt; otherwise Safari on iOS jumps the page to the card on every tap.
-    const height = this.offsetHeight || 0;
-    const keepTop = this.shadowRoot.querySelector(".drinks")?.scrollTop || 0;
-    if (height && this.style) this.style.minHeight = `${height}px`;
-    this.shadowRoot.innerHTML = `
-      <style>${this._css()}</style>
-      <ha-card class="${TILE_MODES.includes(this._config.mode) ? "tile-card" : ""}">${body}</ha-card>`;
-    const list = this.shadowRoot.querySelector(".drinks");
-    if (list && keepTop) list.scrollTop = keepTop;
-    this._releaseHeight();
+    this._draw(`<ha-card${TILE_MODES.includes(this._config.mode) ? ' class="tile-card"' : ""}>${body}</ha-card>`);
   }
 
-  // Let go of the held height only once the new pictures have their size: a rebuilt <img>
-  // (e.g. the machine picture, whose height follows its width) is 0 px high until decoded,
-  // so releasing it a frame later made the card shrink and everything below it jump.
-  _releaseHeight() {
-    if (!this.style) return;
-    const token = (this._heightToken = (this._heightToken || 0) + 1);
-    const release = () => {
-      if (token === this._heightToken) this.style.minHeight = "";
-    };
-    // lazy drink pictures have a fixed size (and off-screen ones never load): no need to wait
-    const pending = [...this.shadowRoot.querySelectorAll("img")].filter(
-      (img) => !img.complete && img.loading !== "lazy"
-    );
-    if (!pending.length) {
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(release);
-      else release();
-      return;
+  // Style and container are made once; later draws only change what is different.
+  _draw(html) {
+    if (!this._box) {
+      const style = document.createElement("style");
+      style.textContent = this._css();
+      this._box = document.createElement("div");
+      this.shadowRoot.append(style, this._box);
     }
-    const loaded = pending.map(
-      (img) => new Promise((done) => {
-        img.addEventListener("load", done, { once: true });
-        img.addEventListener("error", done, { once: true });
-      })
-    );
-    Promise.race([Promise.all(loaded), new Promise((done) => setTimeout(done, 1000))]).then(release);
+    const next = document.createElement("template");
+    next.innerHTML = html;
+    morph(this._box, next.content);
   }
 }
 
@@ -2094,8 +2146,14 @@ class CremalinkBadge extends CremalinkCard {
     // like the name on Home Assistant's entity badges: small, above the warning
     const name = this._config.show_name ? this._config.name || this._found.deviceName || "" : "";
     const title = labels.length ? this._dated(labels.join(", "), f) : text;
-    this.shadowRoot.innerHTML = `
-      <style>
+    this._draw(`
+      <div class="badge ${level}" data-act="row" role="button" tabindex="0" title="${esc(title)}" aria-label="${esc(title)}">
+        <ha-icon icon="${icon}"></ha-icon><div class="info">${name ? `<span class="label">${esc(name)}</span>` : ""}<span>${esc(text)}</span></div>
+      </div>`);
+  }
+
+  _css() {
+    return `
         :host { display: block; }
         :host([hidden]) { display: none; }
         .badge { display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; height: var(--ha-badge-size, 36px);
@@ -2111,10 +2169,7 @@ class CremalinkBadge extends CremalinkCard {
         .info { display: flex; flex-direction: column; min-width: 0; }
         .label { font-size: 10px; font-weight: 500; line-height: 10px; letter-spacing: 0.1px; color: var(--secondary-text-color); }
         .info span { overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-      </style>
-      <div class="badge ${level}" data-act="row" role="button" tabindex="0" title="${esc(title)}" aria-label="${esc(title)}">
-        <ha-icon icon="${icon}"></ha-icon><div class="info">${name ? `<span class="label">${esc(name)}</span>` : ""}<span>${esc(text)}</span></div>
-      </div>`;
+      `;
   }
 }
 
@@ -2680,7 +2735,7 @@ class CremalinkAdminCard extends CremalinkCard {
           const key = drinkKey(o, known.ids[o], known.icons);
           const visual = this._drinkVisual(key, "pic");
           const k = esc(o);
-          return `<li class="fav" data-key="${k}">
+          return `<li class="fav" key="${k}" data-key="${k}">
             <button class="grip" data-grip aria-label="${this._t("fav_grip")}" title="${this._t("fav_grip")}"><ha-icon icon="mdi:drag"></ha-icon></button>
             <span class="num">${i + 1}</span>${visual}<span class="fname">${esc(this._hass.formatEntityState(known.st, o))}</span>
             <button class="ib" data-fav="up" data-key="${k}" ${i === 0 ? "disabled" : ""} aria-label="${this._t("fav_up")}" title="${this._t("fav_up")}"><ha-icon icon="mdi:chevron-up"></ha-icon></button>
@@ -2717,11 +2772,17 @@ class CremalinkAdminCard extends CremalinkCard {
     const body = known ? this._sectionOrder.map((k) => parts[k] || "").join("") : "";
     const titleHtml = hide.includes("title")
       ? ""
-      : `<div class="title">${esc(this._config.name || this._t("admin_title"))}</div>
-        <div class="sub">${profileName ? this._t("fav_profile", { name: esc(profileName) }) : ""}</div>`;
-    this.shadowRoot.innerHTML = `
-      <style>
-        ${this._css()}
+      : `<div class="title" key="title">${esc(this._config.name || this._t("admin_title"))}</div>
+        <div class="sub" key="sub">${profileName ? this._t("fav_profile", { name: esc(profileName) }) : ""}</div>`;
+    this._paint(`
+        ${titleHtml}
+        ${inner}
+        ${body}
+        ${inline ? "" : this._msgHtml()}`);
+  }
+
+  _css() {
+    return `${super._css()}
         .title { font-size: 18px; font-weight: 600; line-height: 1.2; }
         .sub { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; }
         .hint, .note { font-size: 12px; color: var(--secondary-text-color); margin: 10px 0; }
@@ -2758,13 +2819,7 @@ class CremalinkAdminCard extends CremalinkCard {
         .ingr-on { display: flex !important; align-items: center; gap: 8px; color: var(--primary-text-color) !important; font-size: 14px !important; cursor: pointer; }
         .ingr-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 8px; }
         .msg { color: var(--error-color); font-size: 12px; min-height: 1em; margin-top: 8px; }
-      </style>
-      <ha-card>
-        ${titleHtml}
-        ${inner}
-        ${body}
-        ${inline ? "" : this._msgHtml()}
-      </ha-card>`;
+      `;
   }
 }
 
