@@ -4,7 +4,7 @@
  * Colors and fonts come only from the Home Assistant theme.
  */
 
-const CARD_VERSION = "0.10.1";
+const CARD_VERSION = "0.10.2";
 
 const TEXT = {
   en: {
@@ -969,9 +969,10 @@ class CremalinkCard extends HTMLElement {
     return this._hass.callService(domain, service, data, undefined, TILE_MODES.includes(this._config?.mode));
   }
 
-  // Spinner and text for a button that is waiting for the machine.
+  // Spinner and text for a button that is waiting for the machine. The key keeps it apart
+  // from the icon that takes its place afterwards, which would go on spinning otherwise.
   _spin(text) {
-    return `<ha-icon icon="mdi:loading" class="spin"></ha-icon>${text ? `<span>${text}</span>` : ""}`;
+    return `<ha-icon key="spin" icon="mdi:loading" class="spin"></ha-icon>${text ? `<span>${text}</span>` : ""}`;
   }
 
   _step(entity, dir) {
